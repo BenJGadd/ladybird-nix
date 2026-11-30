@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- Probe for tests/vm.nix. In its screenshot, a green pixel at (100,60) means WebGL drew, and
+     a blue one at (100,450) means the page rendered. The GPU process connects shortly after the
+     page loads, so the context is retried for three seconds. -->
+<body style="margin:8px;font:28px sans-serif">
+<canvas id=c width=300 height=120 style="border:2px solid black"></canvas>
+<div id=o>waiting</div>
+<div style="position:absolute;left:0;top:400px;width:300px;height:100px;background:#0000cc"></div>
+<script>
+let n = 0;
+function attempt() {
+  n++;
+  const gl = document.getElementById('c').getContext('webgl');
+  const out = document.getElementById('o');
+  if (!gl) {
+    out.textContent = 'try ' + n + ': NO CONTEXT';
+    if (n < 30) setTimeout(attempt, 100);
+    return;
+  }
+  gl.clearColor(0, 0.8, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  out.textContent = 'try ' + n + ': OK ' + gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+}
+attempt();
+</script>
