@@ -17,6 +17,42 @@ let
         if not ok:
             sys.exit(1)
   '';
+
+  # A decoded video frame is solid green in the middle of the 320x240 video, and the blue
+  # page shows below it. YUV conversion shifts the green, so only require green-dominant.
+  videoCheck = pkgs.writeText "video-pixels.py" ''
+    import sys
+    from PIL import Image
+
+    image = Image.open(sys.argv[1]).convert("RGB")
+    r, g, b = image.getpixel((160, 120))
+    print(f"video: {(r, g, b)}")
+    if not (g > 80 and r < 40 and b < 40):
+        sys.exit(1)
+    got = image.getpixel((10, 250))
+    ok = all(abs(a - c) <= 8 for a, c in zip(got, (0, 0, 204)))
+    print(f"page: {got} {'ok' if ok else 'WRONG, expected (0, 0, 204)'}")
+    if not ok:
+        sys.exit(1)
+  '';
+
+  mkVideoPage = src: pkgs.writeText "video-${src}.html" ''
+    <!doctype html>
+    <body style="margin:0;background:#0000cc">
+    <video autoplay muted loop playsinline width=320 height=240 src="${src}"></video>
+    <script>document.querySelector("video").play().catch(() => {});</script>
+    </body>
+  '';
+
+  # vp9 is decoded by the FFmpeg bundled in the AppImage. h264 is not in it, so it needs
+  # the system libavcodec that ffmpeg-env.sh points Ladybird at.
+  videos = pkgs.runCommand "ladybird-video-probes" { nativeBuildInputs = [ pkgs.ffmpeg ]; } ''
+    mkdir -p $out
+    ffmpeg -y -v error -f lavfi -i color=c=green:s=320x240:d=3:r=25 -c:v libvpx-vp9 -b:v 200k $out/vp9.webm
+    ffmpeg -y -v error -f lavfi -i color=c=green:s=320x240:d=3:r=25 -c:v libx264 -pix_fmt yuv420p $out/h264.mp4
+    cp ${mkVideoPage "vp9.webm"} $out/vp9.html
+    cp ${mkVideoPage "h264.mp4"} $out/h264.html
+  '';
 in
 pkgs.testers.runNixOSTest {
   name = "ladybird";
@@ -52,6 +88,18 @@ pkgs.testers.runNixOSTest {
     assert status == 0, pixels + output[-3000:]
     print(pixels)
     machine.copy_from_machine("/tmp/with.png")
+
+    # Video playback, with the sandbox on: vp9 comes from Ladybird's bundled FFmpeg, h264
+    # from the system libavcodec ffmpeg-env.sh selects. A green centre pixel means a frame
+    # was actually decoded and presented.
+    for name in ["vp9", "h264"]:
+        output = machine.succeed(
+            f"Ladybird --headless=screenshot --screenshot-delay 10 --temporary-profile"
+            f" --screenshot-path /tmp/{name}.png file://${videos}/{name}.html 2>&1"
+        )
+        status, pixels = machine.execute(f"python3 ${videoCheck} /tmp/{name}.png")
+        assert status == 0, name + ": " + pixels + output[-3000:]
+        print(name + ": " + pixels)
 
     # Run it again without nixos-gpu-env.sh. That should fail. If it passes, upstream has fixed
     # issue #15448 and the script can go.
