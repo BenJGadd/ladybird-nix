@@ -1,10 +1,11 @@
 # Ladybird's official AppImage, run as it is inside nixpkgs' AppImage environment, with the
-# launcher script (nixos-gpu-env.sh) added. sources.json says which release.
+# launcher scripts (nixos-gpu-env.sh, ffmpeg-env.sh) added. sources.json says which release.
 {
   lib,
   appimageTools,
   fetchurl,
   coreutils,
+  ffmpeg,
   libglvnd,
   makeWrapper,
   replaceVars,
@@ -21,7 +22,8 @@ let
     inherit version src;
   };
 
-  launcherEnv = replaceVars ./nixos-gpu-env.sh { inherit coreutils libglvnd; };
+  gpuEnv = replaceVars ./nixos-gpu-env.sh { inherit coreutils libglvnd; };
+  ffmpegEnv = replaceVars ./ffmpeg-env.sh { ffmpegLib = ffmpeg.lib; };
 in
 appimageTools.wrapType2 {
   pname = "ladybird";
@@ -33,7 +35,7 @@ appimageTools.wrapType2 {
     # The desktop entry starts `Ladybird`, so provide that name too.
     ln -s ladybird $out/bin/Ladybird
 
-    wrapProgram $out/bin/ladybird --run ". ${launcherEnv}"
+    wrapProgram $out/bin/ladybird --run ". ${gpuEnv}" --run ". ${ffmpegEnv}"
 
     install -Dm444 ${extracted}/org.ladybird.Ladybird.desktop -t $out/share/applications
     install -Dm444 ${extracted}/usr/share/icons/hicolor/scalable/apps/org.ladybird.Ladybird.svg \
